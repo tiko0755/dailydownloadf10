@@ -161,48 +161,47 @@ const download = (data_f10_dir, xcodes) => {
     // console.log(`data_f10_dir: ${data_f10_dir}`);
     // console.log(`xcodes: ${xcodes}`);
     return new Promise((resolve, reject) => {
-        resolve();
-        // // 生成文件夹
-        // Promise.all([
-        //     fs.promises.mkdir(path.join(data_f10_dir, 'capitalStockHistory'), { recursive: true, existOk: true }),
-        //     fs.promises.mkdir(path.join(data_f10_dir, 'companySummery'), { recursive: true, existOk: true }),
-        //     fs.promises.mkdir(path.join(data_f10_dir, 'shareholderResearch'), { recursive: true, existOk: true })
-        // ]).then(()=>{
-        //     // 将黑名单从xcodes中剔除
-        //     const blacklist = readBlacklistSync(path.join(data_f10_dir, 'blacklist.json'));
-        //     const codes = xcodes.filter(item => !blacklist.includes(item));
+        // 生成文件夹
+        Promise.all([
+            fs.promises.mkdir(path.join(data_f10_dir, 'capitalStockHistory'), { recursive: true, existOk: true }),
+            fs.promises.mkdir(path.join(data_f10_dir, 'companySummery'), { recursive: true, existOk: true }),
+            fs.promises.mkdir(path.join(data_f10_dir, 'shareholderResearch'), { recursive: true, existOk: true })
+        ]).then(()=>{
+            // 将黑名单从xcodes中剔除
+            const blacklist = readBlacklistSync(path.join(data_f10_dir, 'blacklist.json'));
+            const codes = xcodes.filter(item => !blacklist.includes(item));
 
-        //     let prcCfgLst = [
-        //         {
-        //             url: companySummery_url,
-        //             dir: path.join(data_f10_dir,'companySummery'),
-        //             check: () => {   return true;    }
-        //         },
-        //         {
-        //             url: capital_url,
-        //             dir: path.join(data_f10_dir,'capitalStockHistory'),
-        //             check: () => { return true; }
-        //         },
-        //         {
-        //             url: shareholderResearch_url,
-        //             dir: path.join(data_f10_dir,'shareholderResearch'),
-        //             check: () => { return true; }
-        //         }
-        //     ]
-        //     loopit(0, codes, prcCfgLst, blacklist, 0, (err, lst)=>{
-        //         if(err === null){
-        //             fs.promises.writeFile(path.join(data_f10_dir,'./blacklist.json'), JSON.stringify(lst));
-        //             resolve();
-        //         }
-        //         else{
-        //             reject(err);
-        //         }
-        //     });
-        // })
-        // .catch((err)=>{ 
-        //     console.log('catch error');
-        //     reject(err);   
-        // });
+            let prcCfgLst = [
+                {
+                    url: companySummery_url,
+                    dir: path.join(data_f10_dir,'companySummery'),
+                    check: () => {   return true;    }
+                },
+                {
+                    url: capital_url,
+                    dir: path.join(data_f10_dir,'capitalStockHistory'),
+                    check: () => { return true; }
+                },
+                {
+                    url: shareholderResearch_url,
+                    dir: path.join(data_f10_dir,'shareholderResearch'),
+                    check: () => { return true; }
+                }
+            ]
+            loopit(0, codes, prcCfgLst, blacklist, 0, (err, lst)=>{
+                if(err === null){
+                    fs.promises.writeFile(path.join(data_f10_dir,'./blacklist.json'), JSON.stringify(lst));
+                    resolve();
+                }
+                else{
+                    reject(err);
+                }
+            });
+        })
+        .catch((err)=>{ 
+            console.log('catch error');
+            reject(err);   
+        });
 
     })
 }
