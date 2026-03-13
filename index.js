@@ -1,338 +1,117 @@
 import fs from 'node:fs'
-import { fileURLToPath } from 'url';
-import path from 'path';
-import axios from 'axios';
+import path from 'node:path'
+import {simpleGit} from 'simple-git'
+import winston from 'winston'
+import cron from 'node-cron'
+import {
+    todayStr,               // 当日的 YYYYMMDD 字符串
+    delayRandom,            // 延时随机时间
 
-//const __filename = fileURLToPath(import.meta.url); // 当前文件绝对路径
-//const __dirname = path.dirname(__filename);        // 当前文件所在目录
-//const dataDir = path.join(path.dirname(path.dirname(__dirname)), 'data/f10');   // 获取上两级目录
+    net_get_capitalHistory,         // 仅获取指定单个股票的资本结构
+    net_get_companySummery,         // 仅获取指定单个股票的公司概况
+    net_get_shareholderResearch,    // 仅获取指定单个股票的股东研究
 
-const capital_url = 'http://emweb.securities.eastmoney.com/PC_HSF10/CapitalStockStructure/PageAjax?code=';
-const companySummery_url = 'http://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/CompanySurveyAjax?code=';
-const shareholderResearch_url = 'http://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageAjax?code=';
-
-function getTwoDigitRandom() {
-  return Math.floor(Math.random() * 200) + 100;
-}
-
-function removeExtension(filename) {
-  const lastDotIndex = filename.lastIndexOf(".");
-  return lastDotIndex === -1 ? filename : filename.slice(0, lastDotIndex);
-}
-
-// 运行时的日期yyyymmdd
-function nowYYYYMMDD(){
-    const date = new Date();
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return(year + month + day);
-}
-const todayStr = nowYYYYMMDD();
-
-function readBlacklistSync(filePath) {
-  try {
-    fs.accessSync(filePath);
-    let str = fs.readFileSync(filePath, 'utf8');
-    let arry = JSON.parse(str);
-    return arry;
-  } catch {
-    return [];
-  }
-}
-
-function delayRandom(){
-    return new Promise((resolve, reject)=>{
-        setTimeout(() => {    resolve();    }, getTwoDigitRandom());
-    });
-}
-
-function net_get_capitalHistory(code){
-    return axios.get(capital_url+code);
-}
-
-function net_get_companySummery(code){
-    return axios.get(companySummery_url+code);
-}
-
-function net_get_shareholderResearch(code){
-    return axios.get(shareholderResearch_url+code);
-}
-
-function runAsync(code, url, dir, check){
-    return new Promise((resolve, reject) => {
-        console.log(url+code);
-        delayRandom()
-        .then(()=>{    return axios.get(url+code);  })
-        .then(res => {
-            // console.log(res.data)
-            // 加入到黑名单
-            if(res.data?.status === -1){
-                console.log(res.data)
-                reject('股票代码不合法');
-            }
-            else{
-                if(check(res.data) === true){
-                    let fn = path.join(dir, `${code}.json`);
-                    fs.promises.writeFile(fn, JSON.stringify(res.data, null, 2), 'utf8')
-                    .then(resolve(), reject('写文件时出错了'));                    
-                }
-                else{
-                    console.log('内容非法');
-                    reject('内容非法')
-                }
-            }
-        }, (err)=>{
-            console.log(err);
-        })
-        .catch(error => {
-            console.error(error);
-        })
-    });
-}
-
-function loopit(index, codes, cfgLst, blacklist, retry, cmplt){
-    if(index >= codes.length){
-        cmplt(null, blacklist);
-        return;
-    }
-    else {
-        console.log('take %d/%d\t:%s', index, codes.length, codes[index])
-        runAsync(codes[index], cfgLst[0].url, cfgLst[0].dir, cfgLst[0].check)
-        .then(()=>{    return runAsync(codes[index], cfgLst[1].url, cfgLst[1].dir, cfgLst[1].check); })
-        .then(()=>{    return runAsync(codes[index], cfgLst[2].url, cfgLst[2].dir, cfgLst[2].check); })
-        .then(()=>{
-            loopit(index + 1, codes, cfgLst, blacklist, 0, cmplt)
-        }, (err)=>{
-            console.log(err);
-            if(err === '股票代码不合法'){
-                blacklist.push(codes[index]);   
-            }
-            loopit(index + 1, codes, cfgLst, blacklist, 0, cmplt)
-        })
-        .catch((err)=>{
-            console.log(err);
-            if(retry < 2){
-                loopit(index, codes, cfgLst, blacklist, retry+1, cmplt)
-            }
-            else{
-                loopit(index + 1, codes, cfgLst, blacklist, 0, cmplt)
-            }
-        })
-    }  
-}
-
-function loopitX(index, codes, cfg, blacklist, retry, cmplt){
-    if(index >= codes.length){
-        cmplt(null, blacklist);
-        return;
-    }
-    else {
-        console.log('take %d/%d\t:%s', index, codes.length, codes[index])
-        runAsync(codes[index], cfg.url, cfg.dir)
-        .then(()=>{
-            loopitX(index + 1, codes, cfg, blacklist, 0, cmplt)
-        }, (err)=>{
-            console.log(err);
-            if(err === '股票代码不合法'){
-                blacklist.push(codes[index]);   
-            }
-            loopitX(index + 1, codes, cfg, blacklist, 0, cmplt)
-        })
-        .catch((err)=>{
-            console.log(err);
-            if(retry < 2){
-                loopitX(index, codes, cfg, blacklist, retry+1, cmplt)
-            }
-            else{
-                loopitX(index + 1, codes, cfg, blacklist, 0, cmplt)
-            }
-        })
-    }  
-}
-
-// 使用默认或运行参数自带
-// var goodJsonFN = 'codes.json';
-// if(process.argv.length >= 3){
-//     goodJsonFN = process.argv[2];
-//     console.log(`确保这个文件存在:${0}`, process.argv[2])
-// }
-const download = (data_f10_dir, xcodes) => {
-    // console.log(`data_f10_dir: ${data_f10_dir}`);
-    // console.log(`xcodes: ${xcodes}`);
-    return new Promise((resolve, reject) => {
-        // 生成文件夹
-        Promise.all([
-            fs.promises.mkdir(path.join(data_f10_dir, 'capitalStockHistory'), { recursive: true, existOk: true }),
-            fs.promises.mkdir(path.join(data_f10_dir, 'companySummery'), { recursive: true, existOk: true }),
-            fs.promises.mkdir(path.join(data_f10_dir, 'shareholderResearch'), { recursive: true, existOk: true })
-        ]).then(()=>{
-            // 将黑名单从xcodes中剔除
-            const blacklist = readBlacklistSync(path.join(data_f10_dir, 'blacklist.json'));
-            const codes = xcodes.filter(item => !blacklist.includes(item));
-
-            let prcCfgLst = [
-                {
-                    url: companySummery_url,
-                    dir: path.join(data_f10_dir,'companySummery'),
-                    check: () => {   return true;    }
-                },
-                {
-                    url: capital_url,
-                    dir: path.join(data_f10_dir,'capitalStockHistory'),
-                    check: () => { return true; }
-                },
-                {
-                    url: shareholderResearch_url,
-                    dir: path.join(data_f10_dir,'shareholderResearch'),
-                    check: () => { return true; }
-                }
-            ]
-            loopit(0, codes, prcCfgLst, blacklist, 0, (err, lst)=>{
-                if(err === null){
-                    fs.promises.writeFile(path.join(data_f10_dir,'./blacklist.json'), JSON.stringify(lst));
-                    resolve();
-                }
-                else{
-                    reject(err);
-                }
-            });
-        })
-        .catch((err)=>{ 
-            console.log('catch error');
-            reject(err);   
-        });
-
-    })
-}
-
-const download_capitalStockHistory = (data_f10_dir, xcodes)=>{
-    return new Promise((resolve, reject) => {
-        // 生成文件夹
-        fs.promises.mkdir(path.join(data_f10_dir, 'capitalStockHistory'), { recursive: true, existOk: true })
-        .then(()=>{
-            // 将黑名单从xcodes中剔除
-            const blacklist = readBlacklistSync(path.join(data_f10_dir, 'blacklist_capitalStockHistory.json'));
-            const codes = xcodes.filter(item => !blacklist.includes(item));
-            let prcCfg = {
-                url: capital_url,
-                dir: path.join(data_f10_dir,'capitalStockHistory')
-            }
-            loopitX(0, codes, prcCfg, blacklist, 0, (err, lst)=>{
-                if(err === null){
-                    fs.promises.writeFile(path.join(data_f10_dir,'./blacklist_capitalStockHistory.json'), JSON.stringify(lst));
-                    resolve();
-                }
-                else{
-                    reject(err);
-                }
-            });
-        })
-        .catch((err)=>{ reject(err);   });
-    })
-}
-
-const download_companySummery = (data_f10_dir, xcodes)=>{
-    console.log(`data_f10_dir:${data_f10_dir}`);
-    return new Promise((resolve, reject) => {
-        // 生成文件夹
-        fs.promises.mkdir(path.join(data_f10_dir, 'companySummery'), { recursive: true, existOk: true })        
-        .then(()=>{
-            // 将黑名单从xcodes中剔除
-            const blacklist = readBlacklistSync(path.join(data_f10_dir, 'blacklist_companySummery.json'));
-            const codes = xcodes.filter(item => !blacklist.includes(item));
-
-            let prcCfg = {
-                url: companySummery_url,
-                dir: path.join(data_f10_dir,'companySummery')
-            }
-
-            loopitX(0, codes, prcCfg, blacklist, 0, (err, lst)=>{
-                if(err === null){
-                    fs.promises.writeFile(path.join(data_f10_dir,'./blacklist_companySummery.json'), JSON.stringify(lst));
-                    resolve();
-                }
-                else{
-                    reject(err);
-                }
-            });
-        })
-        .catch((err)=>{ reject(err);   });
-    })
-}
-
-function takeAllLngbbd(data_f10_dir, code){
-    let dirs = fs.readdirSync(path.join(data_f10_dir,'capitalStockHistory'), { withFileTypes: true })
-        .filter(dirent => dirent.isDirectory())
-        .map(dirent => dirent.name);
-    //console.log(dirs);
-    let arry = [];
-    for(let d of dirs){
-        const fn = path.join(data_f10_dir,'capitalStockHistory', d, `${code}.json`);
-        try {
-            const content = fs.readFileSync(fn);
-            const obj = JSON.parse(content);
-            arry = arry.concat(obj.lngbbd);
-        } catch (error) {
-            //console.log(error);
-        } 
-    }
-    return arry;
-}
-
-function takeAllCompanysurvey(data_f10_dir, code){
-    let dirs = fs.readdirSync(path.join(data_f10_dir,'companySummery'), { withFileTypes: true })
-        .filter(x => x.isDirectory())
-        .map(x => x.name);
-    let arry = [];
-    for(let d of dirs){
-        const fn = path.join(data_f10_dir,'companySummery', d, `${code}.json`);
-        try {
-            const content = fs.readFileSync(fn);
-            const obj = JSON.parse(content);
-            arry.push(obj);
-        } catch (error) {
-            //console.log(error);
-        } 
-    }
-    return arry;
-}
-
-function codesInDirector(data_f10_dir, root){
-    let dirs = fs.readdirSync(path.join(data_f10_dir, root), { withFileTypes: true })
-        .filter(dirent => dirent.isDirectory())
-        .map(dirent => dirent.name);
-    let arry = [];
-    const regex = /^(bj|BJ|sh|SH|sz|SZ)[0-9]{6}$/;
-    for(let d of dirs){
-        let fNames = fs.readdirSync(path.join(data_f10_dir, root, d), { withFileTypes: true })
-            .filter(x => x.isFile())
-            .map(x => removeExtension(x.name))
-            .filter(x => (!arry.includes(x)) && (regex.test(x)));
-        arry = arry.concat(fNames);
-    }
-    return arry;
-}
-
-function codesInCapitalStockHistory(data_f10_dir){
-    return codesInDirector(data_f10_dir, 'capitalStockHistory');
-}
-
-function codesInCompanysurvey(data_f10_dir){
-    return codesInDirector(data_f10_dir, 'companySummery');
-}
-
-export {
-    todayStr,
-    delayRandom,
-    download_capitalStockHistory, 
-    download_companySummery,
-    download,               // 下载股票的资本结构、公司概况和股东研究
-    takeAllLngbbd,          // 从capitalStockHistory目录中获取所有流通股本变动
-    takeAllCompanysurvey,   // 从companySummery目录中获取所有公司概况
+    download,                       // 下载指定集合股票的资本结构、公司概况和股东研究
+    download_capitalStockHistory,   // 获取指定集合股票的股本结构
+    download_companySummery,        // 获取指定集合股票的公司简介   
+    
+    takeAllLngbbd,                  // 从capitalStockHistory目录中获取单个股票的所有流通股本变动
+    takeAllCompanysurvey,           // 从companySummery目录中获取单个股票的所有公司概况
+    
     codesInCompanysurvey,           // 从companySummery目录中获取所有股票代码
     codesInCapitalStockHistory,     // 从capitalStockHistory目录中获取所有股票代码
-    net_get_capitalHistory,         // 获取股票的资本结构
-    net_get_companySummery,         // 获取股票的公司概况
-    net_get_shareholderResearch     // 获取股票的股东研究
+} from './f10_files_helper.js'
+import DBF10_t  from './db_helper/index.js'
+
+const branch = "main";        // 上传远程时的分支
+const baseDir = "../bigaf10"; // 本地仓库地址
+const dbDir = "../f10_db"
+
+const logger = winston.createLogger({
+  format: winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.json()
+  ),
+  transports: [
+    new winston.transports.File({ filename: './log/scheduled.log' }),
+    new winston.transports.Console({
+      format: winston.format.simple()
+    })
+  ]
+});
+
+const merge_companysurvey = (dbHelper) => {
+    const companysurvey = dbHelper.tabF10Companysurvey;
+    const codes = codesInCompanysurvey(baseDir);
+    for(let i=0;i<codes.length;i++){
+        const code = codes[i];
+        const arry = takeAllCompanysurvey(baseDir, code);
+        if(arry?.length > 0){
+            console.log(arry);
+            //companysurvey.update(code, arry);
+        }
+        console.log(`${i}/${codes.length}\t${code}`);
+    }
 }
+const merge_capital = (dbHelper) => {
+    const captial = dbHelper.tabF10Lngbbd;
+    const codes = codesInCapitalStockHistory(baseDir);
+    console.log("codes:", codes);
+    for(let i=0;i<codes.length;i++){
+        const code = codes[i];
+        const arry = takeAllLngbbd(baseDir, code);
+        if(arry?.length > 0){
+          console.log(arry);  
+          // captial.update(code, arry);
+        }
+        console.log(`${i}/${codes.length}\t${code}`);
+    }
+}
+const dbHelper = new DBF10_t(path.join(dbDir, "f10.db"), logger);
+merge_capital(dbHelper);
+
+const task = cron.schedule('10 16 * * 1-5', () => {
+  logger.info(`start ${new Date().toString()}`);
+
+  // 指定工作目录
+  const git = simpleGit({
+      baseDir: baseDir,          // 工作目录
+      binary: 'git',              // Git 命令
+      maxConcurrentProcesses: 4,  // 最大并发进程数
+  });
+
+  fs.promises.readFile('./codes.json','utf8')
+  .then((str) => {
+      const codes = JSON.parse(str);
+      return download(baseDir, codes);
+  })
+  .then(() => {
+      logger.info('添加文件');
+      return git.add('./*');
+  })
+  .then(()=>{
+      return git.status();
+  })
+  .then((status)=>{
+      logger.info('当前分支:', status.current);
+      logger.info('已暂存文件:', status.staged);
+      logger.info(`提交变更: ${todayStr}`, );
+      return git.commit(todayStr);
+  })
+  .then(()=>{
+      logger.info('推送到远程');
+      return git.push('origin', branch);
+  })
+  .then(()=>{
+      logger.info("success");
+  })
+  .catch((err)=>{
+      logger.error(err);
+  })
+});
+
+process.on('SIGTERM', () => {
+  logger.info('收到关闭信号，停止定时任务...');
+  task.stop();
+  process.exit(0);
+});
